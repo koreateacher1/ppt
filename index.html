@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>발표 순서 랜덤 지정기</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Inter 폰트 사용 설정 */
+        :root {
+            font-family: 'Inter', sans-serif;
+        }
+    </style>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        'primary-blue': '#4F46E5',
+                        'primary-light': '#818CF8',
+                    }
+                }
+            }
+        }
+    </script>
+</head>
+<body class="bg-gray-50 min-h-screen p-4 sm:p-8 flex justify-center items-start">
+
+    <div class="w-full max-w-2xl bg-white shadow-xl rounded-xl p-6 sm:p-8 mt-10">
+
+        <h1 class="text-3xl font-extrabold text-primary-blue mb-4 text-center">
+            🎤 발표 순서 랜덤 지정기
+        </h1>
+        <p class="text-gray-600 text-center mb-6">
+            발표자 명단을 직접 입력하거나 파일을 업로드하여 공정한 순서를 정해보세요!
+        </p>
+
+        <!-- 파일 업로드 영역 (새로 추가됨) -->
+        <div class="mb-6 border-b pb-4 border-gray-200">
+            <label class="block text-lg font-medium text-gray-700 mb-2">
+                파일로 명단 불러오기 (CSV, TXT 권장)
+            </label>
+            <div class="flex items-center space-x-4">
+                <input type="file" id="fileInput" accept=".csv, .txt" class="hidden" />
+                <button id="uploadButton" type="button" class="flex-grow bg-indigo-50 border border-primary-blue text-primary-blue font-semibold py-2 px-4 rounded-lg hover:bg-indigo-100 transition duration-150">
+                    📂 파일 선택 및 업로드
+                </button>
+                <!-- 선택된 파일 이름 표시 -->
+                <span id="fileNameDisplay" class="text-sm text-gray-500 truncate max-w-[50%]">선택된 파일 없음</span>
+            </div>
+            <p class="text-xs text-gray-500 mt-2">
+                엑셀 파일의 경우, **.csv (쉼표로 분리)** 형식으로 저장 후 업로드하시면 됩니다. 이름은 줄바꿈이나 쉼표로 구분되어야 합니다.
+            </p>
+        </div>
+
+        <!-- 입력 영역 -->
+        <div class="mb-6">
+            <label for="namesInput" class="block text-lg font-medium text-gray-700 mb-2">
+                또는, 발표자 이름 직접 입력
+            </label>
+            <textarea id="namesInput" rows="6" class="w-full p-3 border-2 border-gray-300 rounded-lg focus:ring-primary-blue focus:border-primary-blue transition duration-150 shadow-inner" placeholder="예시:
+김철수
+이영희
+박민지, 최지훈
+정현우"></textarea>
+        </div>
+
+        <!-- 버튼 -->
+        <button id="shuffleButton" class="w-full bg-primary-blue hover:bg-indigo-700 text-white font-semibold py-3 rounded-lg shadow-md transition duration-200 transform hover:scale-[1.01] mb-8">
+            ✨ 순서 섞기!
+        </button>
+
+        <!-- 결과 영역 -->
+        <div id="resultsCard" class="bg-indigo-50 border-l-4 border-primary-blue p-4 rounded-lg shadow-inner hidden">
+            <h2 class="text-xl font-bold text-gray-800 mb-4 flex items-center">
+                <svg class="w-6 h-6 mr-2 text-primary-blue" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.101A11.956 11.956 0 0112 2c4.006 0 7.632 2.015 9.618 5.101M3 7.899A11.956 11.956 0 0112 22c-4.006 0-7.632-2.015-9.618-5.101M12 12h.01"></path></svg>
+                최종 발표 순서
+            </h2>
+            <ol id="resultsList" class="list-none space-y-2"></ol>
+        </div>
+        
+        <!-- 메시지 박스 (경고/오류) -->
+        <div id="messageBox" class="p-4 bg-red-100 border-l-4 border-red-500 text-red-700 rounded-lg hidden" role="alert">
+            <p id="messageText" class="font-medium"></p>
+        </div>
+
+    </div>
+
+    <script>
+        document.getElementById('shuffleButton').addEventListener('click', shufflePresentationOrder);
+        // 파일 업로드 버튼 클릭 시 숨겨진 파일 입력 필드 클릭
+        document.getElementById('uploadButton').addEventListener('click', () => {
+            document.getElementById('fileInput').click();
+        });
+        // 파일 선택 시 핸들러 연결
+        document.getElementById('fileInput').addEventListener('change', handleFileUpload);
+
+
+        /**
+         * 파일을 읽어 텍스트 영역에 내용을 채웁니다.
+         * @param {Event} event - change 이벤트 객체
+         */
+        function handleFileUpload(event) {
+            const file = event.target.files[0];
+            const namesInput = document.getElementById('namesInput');
+            const fileNameDisplay = document.getElementById('fileNameDisplay');
+            const messageBox = document.getElementById('messageBox');
+            const messageText = document.getElementById('messageText');
+
+            messageBox.classList.add('hidden'); // 이전 오류 메시지 숨기기
+
+            if (!file) {
+                fileNameDisplay.textContent = '선택된 파일 없음';
+                return;
+            }
+
+            // 파일 이름 표시
+            fileNameDisplay.textContent = file.name;
+
+            const reader = new FileReader();
+
+            reader.onload = function(e) {
+                // 파일 내용을 텍스트 영역에 채워넣음.
+                // 기존의 이름 파싱 로직이 이 텍스트 영역의 내용을 사용하게 됩니다.
+                namesInput.value = e.target.result;
+                // 파일 업로드 후 자동으로 순서 섞기를 실행하지 않고, 사용자에게 텍스트 확인 후 버튼을 누르도록 유도합니다.
+            };
+
+            reader.onerror = function() {
+                fileNameDisplay.textContent = '파일 읽기 오류';
+                messageText.textContent = `⚠️ 파일을 읽는 중 오류가 발생했습니다: ${reader.error.name}`;
+                messageBox.classList.remove('hidden');
+                namesInput.value = ''; // 오류 시 텍스트 영역 초기화
+            };
+
+            // 파일을 텍스트 형식으로 읽음
+            reader.readAsText(file);
+        }
+        
+        /**
+         * Fisher-Yates 셔플 알고리즘을 사용하여 배열을 무작위로 섞습니다.
+         * @param {Array<string>} array - 섞을 문자열 배열
+         * @returns {Array<string>} 무작위로 섞인 배열
+         */
+        function shuffle(array) {
+            let currentIndex = array.length;
+            let randomIndex;
+
+            // 남은 요소가 없을 때까지 반복합니다.
+            while (currentIndex !== 0) {
+                // 남은 요소 중 하나를 무작위로 선택합니다.
+                randomIndex = Math.floor(Math.random() * currentIndex);
+                currentIndex--;
+
+                // 현재 요소와 선택한 요소의 위치를 교환합니다.
+                [array[currentIndex], array[randomIndex]] = [
+                    array[randomIndex], array[currentIndex]];
+            }
+
+            return array;
+        }
+
+        /**
+         * 입력된 이름 목록을 파싱하고 셔플하여 결과를 표시합니다.
+         */
+        function shufflePresentationOrder() {
+            const inputElement = document.getElementById('namesInput');
+            const resultsList = document.getElementById('resultsList');
+            const resultsCard = document.getElementById('resultsCard');
+            const messageBox = document.getElementById('messageBox');
+            const messageText = document.getElementById('messageText');
+
+            // 메시지 박스 숨기기
+            messageBox.classList.add('hidden');
+            resultsCard.classList.add('hidden');
+            
+            // 1. 입력 문자열 정리 및 배열로 변환
+            let inputString = inputElement.value.trim();
+            
+            if (!inputString) {
+                messageText.textContent = "⚠️ 발표자 이름을 입력하거나 파일을 업로드해주세요. (최소 2명)";
+                messageBox.classList.remove('hidden');
+                return;
+            }
+
+            // 줄바꿈, 쉼표, 또는 여러 공백을 기준으로 분리하고 공백 제거 후 비어있거나 중복된 이름 제거
+            let names = inputString.split(/[\n,]+|\s{2,}/)
+                                   .map(name => name.trim())
+                                   .filter((name, index, self) => name.length > 0 && self.indexOf(name) === index);
+
+            if (names.length < 2) {
+                messageText.textContent = "⚠️ 최소한 2명 이상의 발표자 이름을 입력해야 합니다.";
+                messageBox.classList.remove('hidden');
+                return;
+            }
+
+            // 2. 이름 셔플
+            const shuffledNames = shuffle(names);
+
+            // 3. 결과 표시
+            resultsList.innerHTML = '';
+            shuffledNames.forEach((name, index) => {
+                const listItem = document.createElement('li');
+                listItem.className = "flex items-center text-lg p-2 bg-white rounded-lg shadow-sm font-semibold text-gray-900";
+                listItem.innerHTML = `
+                    <span class="inline-flex items-center justify-center w-8 h-8 mr-3 bg-primary-light text-white rounded-full text-sm font-bold shadow-md">
+                        ${index + 1}
+                    </span>
+                    ${name}
+                `;
+                resultsList.appendChild(listItem);
+            });
+
+            resultsCard.classList.remove('hidden');
+            
+            // 결과 영역으로 스크롤 이동
+            resultsCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+    </script>
+</body>
+</html>
